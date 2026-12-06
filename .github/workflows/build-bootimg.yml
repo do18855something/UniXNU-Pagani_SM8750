@@ -28,13 +28,33 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq mono-devel \
             build-essential uuid-dev iasl nasm python3-dev \
             clang lld llvm libclang-dev
+      - name: Preinstall nasm dependency (nuget install fails in CI)
+        working-directory: uefi
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER=20016.1.1
+          BIN="Mu_Basecore/BaseTools/Bin/mu_nasm_extdep"
+          curl -sSL -o /tmp/mu_nasm.nupkg \
+            "https://pkgs.dev.azure.com/projectmu/mu/_packaging/Basetools-Binary/nuget/v3/flat2/mu_nasm/$VER/mu_nasm.$VER.nupkg"
+          rm -rf /tmp/nasm && mkdir -p /tmp/nasm
+          unzip -o -q /tmp/mu_nasm.nupkg 'mu_nasm/Linux-x86-64/*' -d /tmp/nasm
+          # SDE 的主机目录名随版本而异，多建几个别名都放一份
+          for H in Linux-x86 Linux-x86-64 Linux-x86_64 Linux; do
+            mkdir -p "$BIN/$H"
+            cp /tmp/nasm/mu_nasm/Linux-x86-64/* "$BIN/$H"/ 2>/dev/null || true
+            chmod +x "$BIN/$H"/* 2>/dev/null || true
+          done
+          echo "version: $VER" > "$BIN/extdep_state.yaml"
+          ls -l "$BIN" "$BIN/Linux-x86" | head -12
+
       - name: Build UEFI firmware (pagani)
         working-directory: uefi
         shell: bash
         run: |
           set -o pipefail
           pip3 install -r pip-requirements.txt 2>&1 | tail -5
-          python3 Platforms/OnePlus/paganiPkg/DeviceBuild.py --update 2>&1 | tail -40
+          python3 Platforms/OnePlus/paganiPkg/DeviceBuild.py --update 2>&1 | tail -30
           python3 build_uefi.py -d pagani -r DEBUG -c 2>&1 | tail -120
           ls -l Build/paganiPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd
       - uses: actions/upload-artifact@v4
