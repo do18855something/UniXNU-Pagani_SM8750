@@ -142,7 +142,15 @@ jobs:
               fi
             done
 
-            # native_prelink 只接受 subtype==0，27 的对象是 arm64e，需换成容错版
+            # components.toml 里 ShengPlatformPower 的构建命令写死了 21H461 的 kernelcache，
+          # 以及 os_abi 全指向 17；27 分支统一改成 24A446 + 带桩回退的构建脚本。
+          if [ "$OSVER" != "17" ] && [ -f components.toml ]; then
+            sed -i.bak 's|ipsw/21H461/kernelcache.decompressed|ipsw/24A446/kernelcache.decompressed|g' components.toml
+            sed -i.bak 's|"build-sheng-platform-power.py"|"build-sheng-platform-power-27.py"|g' components.toml
+            echo "components.toml: ShengPlatformPower → 24A446 + 27 构建脚本"
+          fi
+
+          # native_prelink 只接受 subtype==0，27 的对象是 arm64e，需换成容错版
           if [ -f ../device/new-scripts/native_prelink.py ] && [ -e ../device/kits/NativePrelink/native_prelink.py ]; then
             cp ../device/new-scripts/native_prelink.py ../device/kits/NativePrelink/native_prelink.py
             echo "已替换 native_prelink.py（接受 arm64e 对象）"
