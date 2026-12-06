@@ -114,6 +114,7 @@ jobs:
 
       - name: Resolve config and fetch pinned sources
         working-directory: main
+        shell: bash
         run: |
           if [ "$OSVER" = "17" ]; then
             DEFCONFIG=oneplus13t_defconfig
@@ -121,32 +122,32 @@ jobs:
             DEFCONFIG=oneplus13t_ipados27_defconfig
           fi
           echo "DEFCONFIG=$DEFCONFIG" >> "$GITHUB_ENV"
+
+          # 27 专用：先把 profile 里的第三个源引脚改成脚本期望值（必须在 fetch 之前）
+          PROFILE="profiles/os/ipados-27.0.1-24A446/profile.toml"
+          if [ "$OSVER" != "17" ] && [ -f "$PROFILE" ]; then
+            sed -i.bak "s/7edb88fbae296fb7c8ce2f64e115e116e566d51c/e45fbe30a7879e0b16e26dddb78538f1b00e0bff/g" "$PROFILE"
+            echo "IOStorageFamily 引脚: $(grep -c e45fbe30a7879e0b16e26dddb78538f1b00e0bff "$PROFILE") 处"
+          fi
+
           ./unixnu defconfig "$DEFCONFIG" -D ../device --os "$OSVER"
           ./unixnu fetch --os "$OSVER"
 
-          # 27 版构建脚本：`build-arm-platform.py` 剔掉 LTO/bitcode 并放宽对象校验
-          # 27 profile 把 IOStorageFamily 钉在 7edb88fb，但脚本要求 e45fbe30（17 的版本）
-          if [ -f "profiles/os/ipados-27.0.1-24A446/profile.toml" ]; then
-            sed -i 's/7edb88fbae296fb7c8ce2f64e115e116e566d51c/e45fbe30a7879e0b16e26dddb78538f1b00e0bff/' \
-              profiles/os/ipados-27.0.1-24A446/profile.toml
-            echo "IOStorageFamily 引脚已对齐为 e45fbe30（脚本期望值）"
-          fi
-
-          for f in build-arm-platform.py build-boot-progress.py build-native-ufs.py; do
-            if [ -f "../device/new-scripts/$f" ]; then
-              cp "../device/new-scripts/$f" "scripts/$f"
-              echo "已替换 $f（27 容错版：接受 arm64e 能力位、剔除 LTO）"
-            fi
-          done
-
-          # 27 的组件是「17 源码 + ORIGIN.diff」：直接打进 device/drivers/<组件>
-          # （device/drivers 里的条目是指向 modules/Pagani/drivers 的符号链接，CI 上子模块已就位）
+          # 27 容错版构建脚本（必须在 tree 之前覆盖）
           if [ "$OSVER" != "17" ]; then
+            for f in build-arm-platform.py build-boot-progress.py build-native-ufs.py; do
+              if [ -f "../device/new-scripts/$f" ]; then
+                cp "../device/new-scripts/$f" "scripts/$f"
+                echo "已替换 $f"
+              fi
+            done
+
+            # 27 组件 = 17 源码 + ORIGIN.diff，直接打进 device/drivers/<组件>
             for d in ../device/drivers27/*/; do
               comp=$(basename "$d")
-              diff="$(cd "$d" && pwd)/ORIGIN.diff"   # 绝对路径：下面要 cd 进组件目录
-              [ -s "$diff" ] || { echo "  $comp: 无差异（ORIGIN.diff 为空），跳过"; continue; }
-              grep -q '^--- ' "$diff" || { echo "  $comp: ORIGIN.diff 无补丁内容，跳过"; continue; }
+              diff="$(cd "$d" && pwd)/ORIGIN.diff"
+              [ -s "$diff" ] || { echo "  $comp: 无差异，跳过"; continue; }
+              grep -q '^--- ' "$diff" || { echo "  $comp: 无补丁内容，跳过"; continue; }
               if [ -d "../device/drivers/$comp" ]; then
                 if ( cd "../device/drivers/$comp" && patch -p1 --forward -F3 < "$diff" ); then
                   echo "  27 diff 已应用: $comp"
@@ -165,6 +166,7 @@ jobs:
           echo "UNIXNU_TREE=$PWD/$OUT/tree" >> "$GITHUB_ENV"
           echo "PYTHONPATH=$PWD/scripts" >> "$GITHUB_ENV"
           ./unixnu status --json --os "$OSVER" > "$OUT/status.json"
+
       - name: IPSW inputs
         working-directory: main
         run: |
