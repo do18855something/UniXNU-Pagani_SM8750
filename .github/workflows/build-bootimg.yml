@@ -150,6 +150,10 @@ jobs:
           fi
           grep -n 'CONFIG_XNU_OWNER_DATA_VOLUME_UUID' "$CFG"
 
+      - name: Build component archives
+        working-directory: main
+        run: ./unixnu build package --os "$OSVER"
+
       - name: Build XNU and prelink
         working-directory: main
         env: { GITHUB_TOKEN: '${{ github.token }}' }
@@ -157,7 +161,6 @@ jobs:
       - name: Packages, payload, boot.img
         working-directory: main
         run: |
-          ./unixnu build package --os "$OSVER"
           ARGS=""
           [ -f "$UNIXNU_OUTDIR/original-static-system.bundle" ] && ARGS="$ARGS --trust-cache $UNIXNU_OUTDIR/original-static-system.bundle"
           [ -d "$UNIXNU_OUTDIR/ram-data" ] && ARGS="$ARGS --data-ramdisk $UNIXNU_OUTDIR/ram-data"
