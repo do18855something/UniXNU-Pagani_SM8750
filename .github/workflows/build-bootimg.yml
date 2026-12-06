@@ -26,7 +26,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq mono-devel \
-            build-essential uuid-dev iasl nasm python3-dev
+            build-essential uuid-dev iasl nasm python3-dev \
+            clang lld llvm libclang-dev
       - name: Build UEFI firmware (pagani)
         working-directory: uefi
         shell: bash
