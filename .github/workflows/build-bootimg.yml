@@ -117,18 +117,20 @@ jobs:
           ./unixnu defconfig "$DEFCONFIG" -D ../device --os "$OSVER"
           ./unixnu fetch --os "$OSVER"
 
-          # 27 的组件是「17 源码 + ORIGIN.diff」，先把 diff 打进 fetch 下来的驱动仓库
+          # 27 的组件是「17 源码 + ORIGIN.diff」：直接打进 device/drivers/<组件>
+          # （device/drivers 里的条目是指向 modules/Pagani/drivers 的符号链接，CI 上子模块已就位）
           if [ "$OSVER" != "17" ]; then
-            DRV=$(ls -d out/feeds/*Pagani-Drivers* 2>/dev/null | head -1)
-            echo "驱动仓库: $DRV"
             for d in ../device/drivers27/*/; do
               comp=$(basename "$d"); diff="$d/ORIGIN.diff"
               [ -f "$diff" ] || continue
-              if [ -d "$DRV/drivers/$comp" ]; then
-                ( cd "$DRV/drivers/$comp" && patch -p1 --forward -F3 < "$diff" >/dev/null 2>&1 ) \
-                  && echo "  27 diff 已应用: $comp" || echo "  WARN: $comp 的 diff 未完全应用"
+              if [ -d "../device/drivers/$comp" ]; then
+                if ( cd "../device/drivers/$comp" && patch -p1 --forward -F3 < "$diff" ); then
+                  echo "  27 diff 已应用: $comp"
+                else
+                  echo "  WARN: $comp 的 diff 未完全应用"
+                fi
               else
-                echo "  WARN: 驱动仓库没有 $comp"
+                echo "  WARN: device/drivers 里没有 $comp"
               fi
             done
           fi
