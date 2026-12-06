@@ -262,6 +262,16 @@ jobs:
           find "$UNIXNU_TREE/build" -name 'lib*.a' 2>/dev/null | head -20 || true
           echo "===== kernel-bootstrap.log 尾部"
           tail -40 "$UNIXNU_OUTDIR/logs/kernel-bootstrap.log" 2>/dev/null || true
+          echo "===== 归档里的关键符号"
+          for a in boot-progress/libBootProgress sheng-platform-power/libShengPlatformPower; do
+            f="$UNIXNU_TREE/build/$a.a"
+            [ -f "$f" ] || { echo "  缺 $a.a"; continue; }
+            echo "  $a.a: $(xcrun nm -g "$f" 2>/dev/null | grep -cE 'boot_progress_trace|sheng_pmgr_run') 个命中"
+            xcrun nm -g "$f" 2>/dev/null | grep -E 'boot_progress_trace|sheng_pmgr_run' | head -4 | sed 's/^/    /'
+          done
+          echo "  corecrypto: $(xcrun nm -g "$UNIXNU_TREE/build/corecrypto-2023/libcorecrypto_kernel_noasm.a" 2>/dev/null | grep -c source_corecrypto14)"
+          echo "===== 链接命令里的 force_load"
+          grep -o 'force_load,[^ ]*' "$UNIXNU_OUTDIR/logs/kernel.log" 2>/dev/null | sort -u | head -12 || true
           echo "===== kernel.log 尾部"
           tail -60 "$UNIXNU_OUTDIR/logs/kernel.log" 2>/dev/null || true
 
