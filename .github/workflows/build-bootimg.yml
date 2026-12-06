@@ -189,8 +189,8 @@ jobs:
             ./unixnu ipsw fetch AppleLogo KernelCache OS Cryptex1,SystemOS \
               StaticTrustCache Cryptex1,SystemTrustCache --os "$OSVER"
           else
-            # 26/27 跳过 seed 与根策略，只要 kernelcache 与两份 trust cache
-            ./unixnu ipsw fetch KernelCache StaticTrustCache Cryptex1,SystemTrustCache --os "$OSVER"
+            # 26/27 跳过 seed 与根策略；AppleLogo 供 boot progress 使用
+            ./unixnu ipsw fetch AppleLogo KernelCache StaticTrustCache Cryptex1,SystemTrustCache --os "$OSVER"
           fi
       - name: Root policies and original trust bundle
         if: env.OSVER == '17'
