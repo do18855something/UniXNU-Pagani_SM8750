@@ -120,7 +120,7 @@ jobs:
           ./unixnu defconfig "$DEFCONFIG" -D ../device --os "$OSVER" $DRIVERS
           ./unixnu fetch --os "$OSVER"
           ./unixnu tree --os "$OSVER" $DRIVERS
-          OUT=$(ls -d out/oneplus13t/*/oneplus13t | head -1)
+          OUT=$(dirname "$(find out/oneplus13t -maxdepth 3 -name .config | head -1)")
           echo "UNIXNU_OUTDIR=$PWD/$OUT" >> "$GITHUB_ENV"
           echo "UNIXNU_TREE=$PWD/$OUT/tree" >> "$GITHUB_ENV"
           echo "PYTHONPATH=$PWD/scripts" >> "$GITHUB_ENV"
@@ -221,7 +221,7 @@ jobs:
         with:
           name: bootimg-os${{ inputs.os_version }}-${{ github.run_number }}
           path: |
-            main/out/oneplus13t/*/oneplus13t/boot.img
-            main/out/oneplus13t/*/oneplus13t/boot.img.sha256
-            main/out/oneplus13t/*/oneplus13t/logs/**
-            main/out/oneplus13t/*/oneplus13t/status.json
+            main/out/oneplus13t/*/*/boot.img
+            main/out/oneplus13t/*/*/boot.img.sha256
+            main/out/oneplus13t/*/*/logs/**
+            main/out/oneplus13t/*/*/status.json
