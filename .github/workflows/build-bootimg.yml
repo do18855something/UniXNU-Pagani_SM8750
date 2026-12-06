@@ -1,0 +1,113 @@
+name: build boot.img (OnePlus 13T)
+on:
+  workflow_dispatch:
+    inputs:
+      dtb_file:
+        description: '仓库里的 DTB 文件名'
+        required: true
+        default: 'stock-dtb.bin'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: device, submodules: recursive, persist-credentials: false }
+
+      - name: Enc3l (UniXNU 维护分支)
+        id: main
+        run: |
+          rev=$(cat device/upstream.rev); [[ "$rev" =~ ^[0-9a-f]{40}$ ]]
+          echo "revision=$rev" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: IssacL04/UniXNU_Enc3l
+          ref: ${{ steps.main.outputs.revision }}
+          path: main
+          submodules: recursive
+          persist-credentials: false
+
+      - name: UEFI (public multi-device Mu-Silicium tree)
+        uses: actions/checkout@v4
+        with: { repository: UniXNU/uefi-sheng, path: uefi, submodules: recursive }
+
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+
+      - name: Host tools
+        run: |
+          brew install cmake ninja unifdef llvm mtools openssl@3 dtc mono
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+          xcodebuild -version
+
+      - name: Build UEFI firmware (pagani)
+        working-directory: uefi
+        run: |
+          pip3 install -r pip-requirements.txt
+          python3 build_uefi.py -d pagani -r DEBUG -c
+          ls -l Build/paganiPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd
+
+      - name: Resolve config and fetch pinned sources
+        working-directory: main
+        run: |
+          ./unixnu defconfig oneplus13t_defconfig -D ../device
+          ./unixnu fetch
+          ./unixnu tree
+          OUT=$(ls -d out/oneplus13t/*/oneplus13t | head -1)
+          echo "UNIXNU_OUTDIR=$PWD/$OUT" >> "$GITHUB_ENV"
+          echo "UNIXNU_TREE=$PWD/$OUT/tree"       >> "$GITHUB_ENV"
+          echo "PYTHONPATH=$PWD/scripts"          >> "$GITHUB_ENV"
+          ./unixnu status --json > "$OUT/status.json"
+
+      - name: IPSW inputs
+        working-directory: main
+        run: ./unixnu ipsw fetch AppleLogo KernelCache OS Cryptex1,SystemOS StaticTrustCache Cryptex1,SystemTrustCache
+
+      - name: Root policies and original trust bundle
+        working-directory: main
+        run: |
+          OSSL="$(brew --prefix openssl@3)"
+          python3 ../device/scripts/prepare-ufs-policies.py --tree "$UNIXNU_TREE" \
+            --inputs out/ipsw/21H461 --openssl-prefix "$OSSL"
+          python3 ../device/scripts/prepare-original-trust.py --tree "$UNIXNU_TREE" \
+            --inputs out/ipsw/21H461 --output "$UNIXNU_OUTDIR/original-static-system.bundle"
+
+      - name: Volatile Data seed (macOS hdiutil)
+        working-directory: main
+        run: |
+          sudo "$(command -v python3)" ../device/scripts/prepare-ram-data.py --tree "$UNIXNU_TREE" \
+            --source  out/ipsw/21H461/044-76040-038.dmg \
+            --systemos out/ipsw/21H461/044-76034-038.dmg \
+            --output "$UNIXNU_OUTDIR/ram-data" --config "$UNIXNU_OUTDIR/.config"
+
+      - name: Build XNU and prelink
+        working-directory: main
+        env: { GITHUB_TOKEN: '${{ github.token }}' }
+        run: ./unixnu kernel -j 3
+
+      - name: Packages, payload, boot.img
+        working-directory: main
+        run: |
+          ./unixnu build package
+          ./unixnu payload \
+            --unique-chip-id "$(openssl rand -hex 8)" \
+            --trust-cache "$UNIXNU_OUTDIR/original-static-system.bundle" \
+            --data-ramdisk "$UNIXNU_OUTDIR/ram-data"
+          ./unixnu bootimg \
+            --fd   ../uefi/Build/paganiPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd \
+            --dtb  "../device/${{ inputs.dtb_file }}" \
+            -o     "$UNIXNU_OUTDIR/boot.img"
+          ls -l "$UNIXNU_OUTDIR/boot.img"
+          sha256sum "$UNIXNU_OUTDIR/boot.img" | tee "$UNIXNU_OUTDIR/boot.img.sha256"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bootimg-${{ github.run_number }}
+          path: |
+            main/out/oneplus13t/*/oneplus13t/boot.img
+            main/out/oneplus13t/*/oneplus13t/boot.img.sha256
+            main/out/oneplus13t/*/oneplus13t/logs/**
+            main/out/oneplus13t/*/oneplus13t/status.json
