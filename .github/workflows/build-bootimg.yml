@@ -2,6 +2,10 @@ name: build boot.img (OnePlus 13T)
 on:
   workflow_dispatch:
     inputs:
+      os_version:
+        description: '17 / 26 / 27'
+        required: true
+        default: '17'
       dtb_file:
         description: '仓库里的 DTB 文件名'
         required: true
@@ -12,6 +16,8 @@ jobs:
   build:
     runs-on: macos-15
     timeout-minutes: 350
+    env:
+      OSVER: ${{ inputs.os_version }}
     steps:
       - uses: actions/checkout@v4
         with: { path: device, submodules: recursive, persist-credentials: false }
@@ -44,71 +50,85 @@ jobs:
 
       - name: Build UEFI firmware (pagani)
         working-directory: uefi
+        shell: bash
         run: |
-          pip3 install -r pip-requirements.txt
+          set -o pipefail
+          pip3 install -r pip-requirements.txt 2>&1 | tail -5
           git config --global --add safe.directory "$PWD" || true
-          # 先解析 EDK2 外部依赖（Mu-Basetools / nasm / onecrypto），否则 build 会报 Dependency not met
-          python3 Platforms/OnePlus/paganiPkg/DeviceBuild.py --update
-          python3 build_uefi.py -d pagani -r DEBUG -c
+          echo "---- DeviceBuild --update"
+          python3 Platforms/OnePlus/paganiPkg/DeviceBuild.py --update 2>&1 | tail -60
+          echo "---- build_uefi"
+          python3 build_uefi.py -d pagani -r DEBUG -c 2>&1 | tail -150
+          echo "---- EDK2 build log tail"
+          tail -80 Build/BUILDLOG_paganiPkg.txt 2>/dev/null || true
           ls -l Build/paganiPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd
 
       - name: Resolve config and fetch pinned sources
         working-directory: main
         run: |
-          ./unixnu defconfig oneplus13t_defconfig -D ../device
-          ./unixnu fetch
-          ./unixnu tree
+          ./unixnu defconfig oneplus13t_defconfig -D ../device --os "$OSVER"
+          ./unixnu fetch --os "$OSVER"
+          ./unixnu tree --os "$OSVER"
           OUT=$(ls -d out/oneplus13t/*/oneplus13t | head -1)
           echo "UNIXNU_OUTDIR=$PWD/$OUT" >> "$GITHUB_ENV"
-          echo "UNIXNU_TREE=$PWD/$OUT/tree"       >> "$GITHUB_ENV"
-          echo "PYTHONPATH=$PWD/scripts"          >> "$GITHUB_ENV"
-          ./unixnu status --json > "$OUT/status.json"
+          echo "UNIXNU_TREE=$PWD/$OUT/tree" >> "$GITHUB_ENV"
+          echo "PYTHONPATH=$PWD/scripts" >> "$GITHUB_ENV"
+          BUILD=$(basename "$(dirname "$OUT")" | sed -n 's/.*-\([0-9A-Z]*\)$/\1/p')
+          echo "IPSW_DIR=$(ls -d out/ipsw/* | head -1)" >> "$GITHUB_ENV"
+          ./unixnu status --json --os "$OSVER" > "$OUT/status.json"
 
       - name: IPSW inputs
         working-directory: main
-        run: ./unixnu ipsw fetch AppleLogo KernelCache OS Cryptex1,SystemOS StaticTrustCache Cryptex1,SystemTrustCache
+        run: ./unixnu ipsw fetch AppleLogo KernelCache OS Cryptex1,SystemOS StaticTrustCache Cryptex1,SystemTrustCache --os "$OSVER"
 
       - name: Root policies and original trust bundle
         working-directory: main
         run: |
           OSSL="$(brew --prefix openssl@3)"
+          IPSW=$(ls -d out/ipsw/* | head -1)
           python3 ../device/scripts/prepare-ufs-policies.py --tree "$UNIXNU_TREE" \
-            --inputs out/ipsw/21H461 --openssl-prefix "$OSSL"
+            --inputs "$IPSW" --openssl-prefix "$OSSL"
           python3 ../device/scripts/prepare-original-trust.py --tree "$UNIXNU_TREE" \
-            --inputs out/ipsw/21H461 --output "$UNIXNU_OUTDIR/original-static-system.bundle"
+            --inputs "$IPSW" --output "$UNIXNU_OUTDIR/original-static-system.bundle"
 
       - name: Volatile Data seed (macOS hdiutil)
         working-directory: main
         run: |
+          IPSW=$(ls -d out/ipsw/* | head -1)
+          OS_DMG=$(ls "$IPSW"/044-*.dmg 2>/dev/null | head -1 || true)
+          SYS_DMG=$(ls "$IPSW"/044-*.dmg 2>/dev/null | tail -1 || true)
+          if [ -z "$OS_DMG" ] || [ "$OS_DMG" = "$SYS_DMG" ]; then
+            echo "::warning::没找到 OS/SystemOS 两个 dmg，跳过 Data seed（镜像只能走到等根设备）"
+            exit 0
+          fi
           sudo "$(command -v python3)" ../device/scripts/prepare-ram-data.py --tree "$UNIXNU_TREE" \
-            --source  out/ipsw/21H461/044-76040-038.dmg \
-            --systemos out/ipsw/21H461/044-76034-038.dmg \
+            --source "$OS_DMG" --systemos "$SYS_DMG" \
             --output "$UNIXNU_OUTDIR/ram-data" --config "$UNIXNU_OUTDIR/.config"
 
       - name: Build XNU and prelink
         working-directory: main
         env: { GITHUB_TOKEN: '${{ github.token }}' }
-        run: ./unixnu kernel -j 3
+        run: ./unixnu kernel -j 3 --os "$OSVER"
 
       - name: Packages, payload, boot.img
         working-directory: main
         run: |
-          ./unixnu build package
-          ./unixnu payload \
-            --unique-chip-id "$(openssl rand -hex 8)" \
-            --trust-cache "$UNIXNU_OUTDIR/original-static-system.bundle" \
-            --data-ramdisk "$UNIXNU_OUTDIR/ram-data"
-          ./unixnu bootimg \
-            --fd   ../uefi/Build/paganiPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd \
-            --dtb  "../device/${{ inputs.dtb_file }}" \
-            -o     "$UNIXNU_OUTDIR/boot.img"
+          ./unixnu build package --os "$OSVER"
+          ARGS=""
+          [ -f "$UNIXNU_OUTDIR/original-static-system.bundle" ] && ARGS="$ARGS --trust-cache $UNIXNU_OUTDIR/original-static-system.bundle"
+          [ -d "$UNIXNU_OUTDIR/ram-data" ] && ARGS="$ARGS --data-ramdisk $UNIXNU_OUTDIR/ram-data"
+          ./unixnu payload --os "$OSVER" --unique-chip-id "$(openssl rand -hex 8)" $ARGS
+          ./unixnu bootimg --os "$OSVER" \
+            --fd  ../uefi/Build/paganiPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd \
+            --dtb "../device/${{ inputs.dtb_file }}" \
+            -o    "$UNIXNU_OUTDIR/boot.img"
           ls -l "$UNIXNU_OUTDIR/boot.img"
           sha256sum "$UNIXNU_OUTDIR/boot.img" | tee "$UNIXNU_OUTDIR/boot.img.sha256"
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bootimg-${{ github.run_number }}
+          name: bootimg-os${{ inputs.os_version }}-${{ github.run_number }}
           path: |
             main/out/oneplus13t/*/oneplus13t/boot.img
             main/out/oneplus13t/*/oneplus13t/boot.img.sha256
