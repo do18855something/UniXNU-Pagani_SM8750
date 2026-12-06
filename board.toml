@@ -188,6 +188,7 @@ roots = [
 patch_series = [
   "arch:patches/xnu/series",
   "device:patches/soc-12377/series",
+  "os:patches/xnu/series",
   "device:patches/xnu-12377/series",
 ]
 archives = [
