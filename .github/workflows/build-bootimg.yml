@@ -142,7 +142,13 @@ jobs:
               fi
             done
 
-            # 27 组件 = 17 源码 + ORIGIN.diff，直接打进 device/drivers/<组件>
+            # native_prelink 只接受 subtype==0，27 的对象是 arm64e，需换成容错版
+          if [ -f ../device/new-scripts/native_prelink.py ] && [ -e ../device/kits/NativePrelink/native_prelink.py ]; then
+            cp ../device/new-scripts/native_prelink.py ../device/kits/NativePrelink/native_prelink.py
+            echo "已替换 native_prelink.py（接受 arm64e 对象）"
+          fi
+
+          # 27 组件 = 17 源码 + ORIGIN.diff，直接打进 device/drivers/<组件>
             for d in ../device/drivers27/*/; do
               comp=$(basename "$d")
               diff="$(cd "$d" && pwd)/ORIGIN.diff"
