@@ -159,8 +159,15 @@ jobs:
 
       - name: Build XNU and prelink
         working-directory: main
+        shell: bash
         env: { GITHUB_TOKEN: '${{ github.token }}' }
-        run: ./unixnu kernel -j 3 --os "$OSVER"
+        run: |
+          set -o pipefail
+          # 第一次跑：编译 + 在结束时构建组件归档；bootstrap 链接可能因归档尚未生成而失败。
+          # 第二次跑：归档已就位，重新链接即可。
+          ./unixnu kernel -j 3 --os "$OSVER" 2>&1 | tail -60 && exit 0
+          echo "::warning::第一遍 kernel 失败（多为 bootstrap 缺归档），重跑一次"
+          ./unixnu kernel -j 3 --os "$OSVER" 2>&1 | tail -120
       - name: Packages, payload, boot.img
         working-directory: main
         run: |
