@@ -138,7 +138,13 @@ jobs:
             for f in build-arm-platform.py build-boot-progress.py build-native-ufs.py build-ufs-storage-bindings.py build-sheng-platform-power-27.py prepare-boot-logo.py; do
               if [ -f "../device/new-scripts/$f" ]; then
                 cp "../device/new-scripts/$f" "scripts/$f"
-                echo "已替换 $f"
+                # 设备仓库的 scripts/ 优先级更高（树是从那里取脚本的），一并覆盖
+                if [ -f "../device/scripts/$f" ]; then
+                  cp "../device/new-scripts/$f" "../device/scripts/$f"
+                  echo "已替换 $f（含 device/scripts）"
+                else
+                  echo "已替换 $f"
+                fi
               fi
             done
 
