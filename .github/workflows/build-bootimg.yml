@@ -125,10 +125,12 @@ jobs:
           ./unixnu fetch --os "$OSVER"
 
           # 27 版构建脚本：`build-arm-platform.py` 剔掉 LTO/bitcode 并放宽对象校验
-          if [ -f ../device/new-scripts/build-arm-platform.py ]; then
-            cp ../device/new-scripts/build-arm-platform.py scripts/build-arm-platform.py
-            echo "已替换 build-arm-platform.py（27 容错版）"
-          fi
+          for f in build-arm-platform.py build-boot-progress.py build-native-ufs.py; do
+            if [ -f "../device/new-scripts/$f" ]; then
+              cp "../device/new-scripts/$f" "scripts/$f"
+              echo "已替换 $f（27 容错版：接受 arm64e 能力位、剔除 LTO）"
+            fi
+          done
 
           # 27 的组件是「17 源码 + ORIGIN.diff」：直接打进 device/drivers/<组件>
           # （device/drivers 里的条目是指向 modules/Pagani/drivers 的符号链接，CI 上子模块已就位）
