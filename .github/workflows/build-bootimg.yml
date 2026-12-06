@@ -263,6 +263,11 @@ jobs:
           echo "===== kernel-bootstrap.log 尾部"
           tail -40 "$UNIXNU_OUTDIR/logs/kernel-bootstrap.log" 2>/dev/null || true
           echo "===== 归档里的关键符号"
+          echo "===== 归档成员"
+          for a in boot-progress/libBootProgress sheng-platform-power/libShengPlatformPower; do
+            f="$UNIXNU_TREE/build/$a.a"
+            [ -f "$f" ] && echo "  $a.a 成员: $(xcrun ar t "$f" 2>/dev/null | tr '\n' ' ')"
+          done
           for a in boot-progress/libBootProgress sheng-platform-power/libShengPlatformPower; do
             f="$UNIXNU_TREE/build/$a.a"
             [ -f "$f" ] || { echo "  缺 $a.a"; continue; }
