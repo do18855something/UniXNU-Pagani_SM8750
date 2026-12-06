@@ -109,6 +109,7 @@ jobs:
         working-directory: main
         run: ./unixnu ipsw fetch AppleLogo KernelCache OS Cryptex1,SystemOS StaticTrustCache Cryptex1,SystemTrustCache --os "$OSVER"
       - name: Root policies and original trust bundle
+        if: env.OSVER == '17'
         working-directory: main
         run: |
           OSSL="$(brew --prefix openssl@3)"
@@ -116,6 +117,7 @@ jobs:
           python3 ../device/scripts/prepare-ufs-policies.py --tree "$UNIXNU_TREE" --inputs "$IPSW" --openssl-prefix "$OSSL"
           python3 ../device/scripts/prepare-original-trust.py --tree "$UNIXNU_TREE" --inputs "$IPSW" --output "$UNIXNU_OUTDIR/original-static-system.bundle"
       - name: Volatile Data seed (macOS hdiutil)
+        if: env.OSVER == '17'
         working-directory: main
         run: |
           IPSW=$(ls -d out/ipsw/* | head -1)
@@ -128,6 +130,11 @@ jobs:
           sudo "$(command -v python3)" ../device/scripts/prepare-ram-data.py --tree "$UNIXNU_TREE" \
             --source "$OS_DMG" --systemos "$SYS_DMG" \
             --output "$UNIXNU_OUTDIR/ram-data" --config "$UNIXNU_OUTDIR/.config"
+      - name: Note for 26 / 27
+        if: env.OSVER != '17'
+        run: |
+          echo "::warning::os=$OSVER：跳过 21H461 专属的根策略/信任包/Data seed 步骤，镜像将不含 trust cache 与 Data 种子"
+
       - name: Build XNU and prelink
         working-directory: main
         env: { GITHUB_TOKEN: '${{ github.token }}' }
