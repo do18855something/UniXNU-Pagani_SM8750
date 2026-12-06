@@ -121,8 +121,10 @@ jobs:
           # （device/drivers 里的条目是指向 modules/Pagani/drivers 的符号链接，CI 上子模块已就位）
           if [ "$OSVER" != "17" ]; then
             for d in ../device/drivers27/*/; do
-              comp=$(basename "$d"); diff="$d/ORIGIN.diff"
-              [ -f "$diff" ] || continue
+              comp=$(basename "$d")
+              diff="$(cd "$d" && pwd)/ORIGIN.diff"   # 绝对路径：下面要 cd 进组件目录
+              [ -s "$diff" ] || { echo "  $comp: 无差异（ORIGIN.diff 为空），跳过"; continue; }
+              grep -q '^--- ' "$diff" || { echo "  $comp: ORIGIN.diff 无补丁内容，跳过"; continue; }
               if [ -d "../device/drivers/$comp" ]; then
                 if ( cd "../device/drivers/$comp" && patch -p1 --forward -F3 < "$diff" ); then
                   echo "  27 diff 已应用: $comp"
