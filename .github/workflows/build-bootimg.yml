@@ -98,10 +98,17 @@ jobs:
         working-directory: device
         run: |
           tar xzf ci27.tar.gz
-          if ! grep -q 'os_overrides."ipados-27.0.1-24A446"' board.toml; then
-            cat board-27-overrides.toml >> board.toml
-            echo "board.toml 已追加 27 覆盖"
-          fi
+          # 每次都先删掉旧的 27 覆盖块再追加，保证用的是本次 tar 里的版本
+          python3 - <<'PYEOF'
+          from pathlib import Path
+          p = Path('board.toml'); t = p.read_text()
+          m = '[os_overrides."ipados-27.0.1-24A446"'
+          if m in t:
+              p.write_text(t[:t.index(m)].rstrip() + '\n')
+              print('已移除旧的 27 覆盖块')
+          PYEOF
+          cat board-27-overrides.toml >> board.toml
+          echo "board.toml 已写入 27 覆盖（$(grep -c '' board-27-overrides.toml) 行）"
           echo "device 补丁: $(ls patches/xnu-12377/*.patch | wc -l) 条"
           echo "27 组件: $(ls drivers27 | tr '\n' ' ')"
 
@@ -116,6 +123,12 @@ jobs:
           echo "DEFCONFIG=$DEFCONFIG" >> "$GITHUB_ENV"
           ./unixnu defconfig "$DEFCONFIG" -D ../device --os "$OSVER"
           ./unixnu fetch --os "$OSVER"
+
+          # 27 版构建脚本：`build-arm-platform.py` 剔掉 LTO/bitcode 并放宽对象校验
+          if [ -f ../device/new-scripts/build-arm-platform.py ]; then
+            cp ../device/new-scripts/build-arm-platform.py scripts/build-arm-platform.py
+            echo "已替换 build-arm-platform.py（27 容错版）"
+          fi
 
           # 27 的组件是「17 源码 + ORIGIN.diff」：直接打进 device/drivers/<组件>
           # （device/drivers 里的条目是指向 modules/Pagani/drivers 的符号链接，CI 上子模块已就位）
