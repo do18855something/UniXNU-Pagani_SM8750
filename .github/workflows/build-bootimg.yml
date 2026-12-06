@@ -125,6 +125,13 @@ jobs:
           ./unixnu fetch --os "$OSVER"
 
           # 27 版构建脚本：`build-arm-platform.py` 剔掉 LTO/bitcode 并放宽对象校验
+          # 27 profile 把 IOStorageFamily 钉在 7edb88fb，但脚本要求 e45fbe30（17 的版本）
+          if [ -f "profiles/os/ipados-27.0.1-24A446/profile.toml" ]; then
+            sed -i 's/7edb88fbae296fb7c8ce2f64e115e116e566d51c/e45fbe30a7879e0b16e26dddb78538f1b00e0bff/' \
+              profiles/os/ipados-27.0.1-24A446/profile.toml
+            echo "IOStorageFamily 引脚已对齐为 e45fbe30（脚本期望值）"
+          fi
+
           for f in build-arm-platform.py build-boot-progress.py build-native-ufs.py; do
             if [ -f "../device/new-scripts/$f" ]; then
               cp "../device/new-scripts/$f" "scripts/$f"
