@@ -93,17 +93,38 @@ jobs:
           ls "$(brew --prefix llvm)/bin" | grep -E 'lld|ld64' || true
           which lld-link || ls "$(brew --prefix llvm)/bin" | grep lld || true
           xcodebuild -version
+      - name: Unpack iPadOS 27 device layer
+        if: env.OSVER != '17'
+        working-directory: device
+        run: |
+          tar xzf ci27.tar.gz
+          if ! grep -q 'os_overrides."ipados-27.0.1-24A446"' board.toml; then
+            cat board-27-overrides.toml >> board.toml
+            echo "board.toml 已追加 27 覆盖"
+          fi
+          echo "device 补丁: $(ls patches/xnu-12377/*.patch | wc -l) 条"
+          echo "27 组件: $(ls drivers27 | tr '\n' ' ')"
+
       - name: Resolve config and fetch pinned sources
         working-directory: main
         run: |
-          ./unixnu defconfig oneplus13t_defconfig -D ../device --os "$OSVER"
+          if [ "$OSVER" = "17" ]; then
+            DEFCONFIG=oneplus13t_defconfig
+            DRIVERS=""
+          else
+            DEFCONFIG=oneplus13t_ipados27_defconfig
+            DRIVERS="--local-drivers ../device/drivers27"
+          fi
+          echo "DEFCONFIG=$DEFCONFIG" >> "$GITHUB_ENV"
+          echo "DRIVERS=$DRIVERS"     >> "$GITHUB_ENV"
+          ./unixnu defconfig "$DEFCONFIG" -D ../device --os "$OSVER" $DRIVERS
           ./unixnu fetch --os "$OSVER"
-          ./unixnu tree --os "$OSVER"
+          ./unixnu tree --os "$OSVER" $DRIVERS
           OUT=$(ls -d out/oneplus13t/*/oneplus13t | head -1)
           echo "UNIXNU_OUTDIR=$PWD/$OUT" >> "$GITHUB_ENV"
           echo "UNIXNU_TREE=$PWD/$OUT/tree" >> "$GITHUB_ENV"
           echo "PYTHONPATH=$PWD/scripts" >> "$GITHUB_ENV"
-          ./unixnu status --json --os "$OSVER" > "$OUT/status.json"
+          ./unixnu status --json --os "$OSVER" $DRIVERS > "$OUT/status.json"
       - name: IPSW inputs
         working-directory: main
         run: |
@@ -155,7 +176,7 @@ jobs:
 
       - name: Build component archives
         working-directory: main
-        run: ./unixnu build package --os "$OSVER"
+        run: ./unixnu build package --os "$OSVER" $DRIVERS
 
       - name: Build XNU and prelink
         working-directory: main
@@ -165,17 +186,31 @@ jobs:
           set -o pipefail
           # 第一次跑：编译 + 在结束时构建组件归档；bootstrap 链接可能因归档尚未生成而失败。
           # 第二次跑：归档已就位，重新链接即可。
-          ./unixnu kernel -j 3 --os "$OSVER" 2>&1 | tail -60 && exit 0
+          ./unixnu kernel -j 3 --os "$OSVER" $DRIVERS 2>&1 | tail -60 && exit 0
           echo "::warning::第一遍 kernel 失败（多为 bootstrap 缺归档），重跑一次"
-          ./unixnu kernel -j 3 --os "$OSVER" 2>&1 | tail -120
+          ./unixnu kernel -j 3 --os "$OSVER" $DRIVERS 2>&1 | tail -120
+      - name: Kernel diagnostics (only on failure)
+        if: failure()
+        working-directory: main
+        run: |
+          echo "===== .config 里的归档路径"
+          grep -E 'CONFIG_XNU_.*_ARCHIVE' "$UNIXNU_OUTDIR/.config" | head -20 || true
+          echo "===== tree/build 实际产物"
+          ls -l "$UNIXNU_TREE/build" 2>/dev/null | head -20 || true
+          find "$UNIXNU_TREE/build" -name 'lib*.a' 2>/dev/null | head -20 || true
+          echo "===== kernel-bootstrap.log 尾部"
+          tail -40 "$UNIXNU_OUTDIR/logs/kernel-bootstrap.log" 2>/dev/null || true
+          echo "===== kernel.log 尾部"
+          tail -60 "$UNIXNU_OUTDIR/logs/kernel.log" 2>/dev/null || true
+
       - name: Packages, payload, boot.img
         working-directory: main
         run: |
           ARGS=""
           [ -f "$UNIXNU_OUTDIR/original-static-system.bundle" ] && ARGS="$ARGS --trust-cache $UNIXNU_OUTDIR/original-static-system.bundle"
           [ -d "$UNIXNU_OUTDIR/ram-data" ] && ARGS="$ARGS --data-ramdisk $UNIXNU_OUTDIR/ram-data"
-          ./unixnu payload --os "$OSVER" --unique-chip-id "$(openssl rand -hex 8)" $ARGS
-          ./unixnu bootimg --os "$OSVER" \
+          ./unixnu payload --os "$OSVER" $DRIVERS --unique-chip-id "$(openssl rand -hex 8)" $ARGS
+          ./unixnu bootimg --os "$OSVER" $DRIVERS \
             --fd  ../uefi/Build/paganiPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd \
             --dtb "../device/${{ inputs.dtb_file }}" \
             -o    "$UNIXNU_OUTDIR/boot.img"
