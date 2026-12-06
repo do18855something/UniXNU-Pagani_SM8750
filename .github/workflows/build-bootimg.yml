@@ -46,6 +46,9 @@ jobs:
         working-directory: uefi
         run: |
           pip3 install -r pip-requirements.txt
+          git config --global --add safe.directory "$PWD" || true
+          # 先解析 EDK2 外部依赖（Mu-Basetools / nasm / onecrypto），否则 build 会报 Dependency not met
+          python3 Platforms/OnePlus/paganiPkg/DeviceBuild.py --update
           python3 build_uefi.py -d pagani -r DEBUG -c
           ls -l Build/paganiPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd
 
