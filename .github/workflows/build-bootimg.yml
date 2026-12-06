@@ -110,21 +110,35 @@ jobs:
         run: |
           if [ "$OSVER" = "17" ]; then
             DEFCONFIG=oneplus13t_defconfig
-            DRIVERS=""
           else
             DEFCONFIG=oneplus13t_ipados27_defconfig
-            DRIVERS="--local-drivers ../device/drivers27"
           fi
           echo "DEFCONFIG=$DEFCONFIG" >> "$GITHUB_ENV"
-          echo "DRIVERS=$DRIVERS"     >> "$GITHUB_ENV"
-          ./unixnu defconfig "$DEFCONFIG" -D ../device --os "$OSVER" $DRIVERS
+          ./unixnu defconfig "$DEFCONFIG" -D ../device --os "$OSVER"
           ./unixnu fetch --os "$OSVER"
-          ./unixnu tree --os "$OSVER" $DRIVERS
+
+          # 27 的组件是「17 源码 + ORIGIN.diff」，先把 diff 打进 fetch 下来的驱动仓库
+          if [ "$OSVER" != "17" ]; then
+            DRV=$(ls -d out/feeds/*Pagani-Drivers* 2>/dev/null | head -1)
+            echo "驱动仓库: $DRV"
+            for d in ../device/drivers27/*/; do
+              comp=$(basename "$d"); diff="$d/ORIGIN.diff"
+              [ -f "$diff" ] || continue
+              if [ -d "$DRV/drivers/$comp" ]; then
+                ( cd "$DRV/drivers/$comp" && patch -p1 --forward -F3 < "$diff" >/dev/null 2>&1 ) \
+                  && echo "  27 diff 已应用: $comp" || echo "  WARN: $comp 的 diff 未完全应用"
+              else
+                echo "  WARN: 驱动仓库没有 $comp"
+              fi
+            done
+          fi
+
+          ./unixnu tree --os "$OSVER"
           OUT=$(dirname "$(find out/oneplus13t -maxdepth 3 -name .config | head -1)")
           echo "UNIXNU_OUTDIR=$PWD/$OUT" >> "$GITHUB_ENV"
           echo "UNIXNU_TREE=$PWD/$OUT/tree" >> "$GITHUB_ENV"
           echo "PYTHONPATH=$PWD/scripts" >> "$GITHUB_ENV"
-          ./unixnu status --json --os "$OSVER" $DRIVERS > "$OUT/status.json"
+          ./unixnu status --json --os "$OSVER" > "$OUT/status.json"
       - name: IPSW inputs
         working-directory: main
         run: |
@@ -176,7 +190,7 @@ jobs:
 
       - name: Build component archives
         working-directory: main
-        run: ./unixnu build package --os "$OSVER" $DRIVERS
+        run: ./unixnu build package --os "$OSVER"
 
       - name: Build XNU and prelink
         working-directory: main
@@ -186,9 +200,9 @@ jobs:
           set -o pipefail
           # 第一次跑：编译 + 在结束时构建组件归档；bootstrap 链接可能因归档尚未生成而失败。
           # 第二次跑：归档已就位，重新链接即可。
-          ./unixnu kernel -j 3 --os "$OSVER" $DRIVERS 2>&1 | tail -60 && exit 0
+          ./unixnu kernel -j 3 --os "$OSVER" 2>&1 | tail -60 && exit 0
           echo "::warning::第一遍 kernel 失败（多为 bootstrap 缺归档），重跑一次"
-          ./unixnu kernel -j 3 --os "$OSVER" $DRIVERS 2>&1 | tail -120
+          ./unixnu kernel -j 3 --os "$OSVER" 2>&1 | tail -120
       - name: Kernel diagnostics (only on failure)
         if: failure()
         working-directory: main
@@ -209,8 +223,8 @@ jobs:
           ARGS=""
           [ -f "$UNIXNU_OUTDIR/original-static-system.bundle" ] && ARGS="$ARGS --trust-cache $UNIXNU_OUTDIR/original-static-system.bundle"
           [ -d "$UNIXNU_OUTDIR/ram-data" ] && ARGS="$ARGS --data-ramdisk $UNIXNU_OUTDIR/ram-data"
-          ./unixnu payload --os "$OSVER" $DRIVERS --unique-chip-id "$(openssl rand -hex 8)" $ARGS
-          ./unixnu bootimg --os "$OSVER" $DRIVERS \
+          ./unixnu payload --os "$OSVER" --unique-chip-id "$(openssl rand -hex 8)" $ARGS
+          ./unixnu bootimg --os "$OSVER" \
             --fd  ../uefi/Build/paganiPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd \
             --dtb "../device/${{ inputs.dtb_file }}" \
             -o    "$UNIXNU_OUTDIR/boot.img"
