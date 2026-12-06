@@ -87,8 +87,11 @@ jobs:
         with: { python-version: '3.12' }
       - name: Host tools
         run: |
-          brew install cmake ninja unifdef llvm mtools openssl@3 dtc
+          brew install cmake ninja unifdef llvm lld mtools openssl@3 dtc
           echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix lld)/bin"  >> "$GITHUB_PATH"
+          ls "$(brew --prefix llvm)/bin" | grep -E 'lld|ld64' || true
+          which lld-link || ls "$(brew --prefix llvm)/bin" | grep lld || true
           xcodebuild -version
       - name: Resolve config and fetch pinned sources
         working-directory: main
