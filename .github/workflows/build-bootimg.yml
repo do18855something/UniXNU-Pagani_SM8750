@@ -135,7 +135,7 @@ jobs:
 
           # 27 容错版构建脚本（必须在 tree 之前覆盖）
           if [ "$OSVER" != "17" ]; then
-            for f in build-arm-platform.py build-boot-progress.py build-native-ufs.py build-ufs-storage-bindings.py build-sheng-platform-power-27.py; do
+            for f in build-arm-platform.py build-boot-progress.py build-native-ufs.py build-ufs-storage-bindings.py build-sheng-platform-power-27.py prepare-boot-logo.py; do
               if [ -f "../device/new-scripts/$f" ]; then
                 cp "../device/new-scripts/$f" "scripts/$f"
                 echo "已替换 $f"
