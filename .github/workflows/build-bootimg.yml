@@ -139,6 +139,17 @@ jobs:
         run: |
           echo "::warning::os=$OSVER：跳过 21H461 专属的根策略/信任包/Data seed 步骤，镜像将不含 trust cache 与 Data 种子"
 
+      - name: Placeholder Data volume UUID (no seed on 26 / 27)
+        if: env.OSVER != '17'
+        working-directory: main
+        run: |
+          CFG="$UNIXNU_OUTDIR/.config"
+          if ! grep -q '^CONFIG_XNU_OWNER_DATA_VOLUME_UUID=' "$CFG"; then
+            echo 'CONFIG_XNU_OWNER_DATA_VOLUME_UUID="00000000-0000-4000-8000-000000000001"' >> "$CFG"
+            echo "已写入占位 Data 卷 UUID（无 seed，启动时会等 Data）"
+          fi
+          grep -n 'CONFIG_XNU_OWNER_DATA_VOLUME_UUID' "$CFG"
+
       - name: Build XNU and prelink
         working-directory: main
         env: { GITHUB_TOKEN: '${{ github.token }}' }
